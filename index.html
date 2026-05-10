@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Turbo AI Cradle</title>
+  
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.4.1/lib/p5.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+    canvas { display: block; position: absolute; top: 0; left: 0; z-index: 5; }
+    video { 
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; 
+      object-fit: cover; z-index: 1; filter: brightness(0.7) contrast(1.2);
+    }
+    #status {
+      position: absolute; top: 10px; left: 10px; color: #0f0; 
+      font-family: 'Courier New', monospace; z-index: 10; font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Loading High-Speed AI...</div>
+
+  <script>
+    let handsResults = null;
+    const videoElement = document.createElement('video');
+    document.body.appendChild(videoElement);
+
+    // 1. Optimized MediaPipe for SPEED
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 0, // 0 is fastest (Low Latency)
+      minDetectionConfidence: 0.4, 
+      minTrackingConfidence: 0.4
+    });
+
+    hands.onResults((results) => {
+      handsResults = results;
+      document.getElementById('status').innerText = results.multiHandLandmarks.length > 0 ? "⚡ ACTIVE" : "WAITING...";
+    });
+
+    // 2. BACK CAMERA ACCESS
+    async function startApp() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ 
+          video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } } 
+        });
+        videoElement.srcObject = stream;
+        videoElement.play();
+        
+        const camera = new Camera(videoElement, {
+          onFrame: async () => { await hands.send({image: videoElement}); },
+          width: 640, height: 480
+        });
+        camera.start();
+      } catch (err) {
+        alert("Camera Error: " + err.message);
+      }
+    }
+
+    // 3. p5.js Ultra-Fast Rendering
+    function setup() {
+      createCanvas(windowWidth, windowHeight);
+      startApp();
+      frameRate(60); // Force high FPS
+    }
+
+    function draw() {
+      clear(); // Transparent background - shows camera video underneath
+      
+      if (handsResults && handsResults.multiHandLandmarks.length > 0) {
+        let handData = [];
+
+        for (let landmarks of handsResults.multiHandLandmarks) {
+          let points = landmarks.map(p => ({ x: p.x * width, y: p.y * height }));
+          handData.push(points);
+          drawJoints(points);
+        }
+
+        if (handData.length === 2) {
+          // GESTURE FUNCTION: If thumb and pinky are close (Fist), change mode
+          let isFist = dist(handData[0][4].x, handData[0][4].y, handData[0][20].x, handData[0][20].y) < 50;
+          
+          if (isFist) {
+            drawPowerWeb(handData[0], handData[1]); // Move 1: Web Mode
+          } else {
+            drawStrings(handData[0], handData[1]);  // Move 2: Normal Mode
+          }
+        }
+      }
+    }
+
+    function drawJoints(points) {
+      noStroke();
+      fill(0, 255, 255);
+      points.forEach(p => ellipse(p.x, p.y, 5, 5));
+    }
+
+    function drawStrings(h1, h2) {
+      let tips = [4, 8, 12, 16, 20];
+      tips.forEach((idx, i) => {
+        strokeWeight(3);
+        stroke(i % 2 == 0 ? '#ff00ff' : '#00ffff');
+        line(h1[idx].x, h1[idx].y, h2[idx].x, h2[idx].y);
+      });
+    }
+
+    // NEW FUNCTION: Polygon Web (Triggers when hand is closed)
+    function drawPowerWeb(h1, h2) {
+      strokeWeight(1);
+      stroke(255, 255, 0, 150);
+      fill(255, 255, 0, 30);
+      beginShape();
+      [4, 8, 12, 16, 20].forEach(i => vertex(h1[i].x, h1[i].y));
+      [20, 16, 12, 8, 4].forEach(i => vertex(h2[i].x, h2[i].y));
+      endShape(CLOSE);
+    }
+
+    function windowResized() { resizeCanvas(windowWidth, windowHeight); }
+  </script>
+</body>
+</html>
